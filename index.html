@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CutProof • Reclaimed stock planner</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f1eb;color:#1a2621;font:16px system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:34px 18px 60px}.label,.eyebrow{font:700 12px system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;color:#40634f}h1{margin:4px 0 9px;font:bold clamp(42px,9vw,76px)/1 Georgia,serif;letter-spacing:-.05em}p{max-width:65ch;line-height:1.5;margin:6px 0 12px}.card{padding:22px;background:#fcfbf7;border:1px solid #dbdfd4;border-radius:14px}.inputs,.comparison{display:grid;grid-template-columns:1fr 1fr;gap:14px}form{margin:22px 0 16px}label{display:block;font-weight:700;margin-bottom:6px}textarea,input{width:100%;font:15px ui-monospace,monospace;background:#f8f7f0;color:#1a2621;border:1px solid #bbc7bb;border-radius:6px;padding:8px}textarea{resize:vertical;min-height:80px}input{width:88px}small{display:block;color:#43534a;margin:6px 0 12px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.controls>div{margin-right:6px}button{border:1px solid #294e3a;border-radius:7px;padding:9px 13px;background:#24583e;color:white;font-size:15px;font-weight:700;cursor:pointer}button.secondary{background:transparent;color:#234431}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #b7642c;outline-offset:2px}.headline{background:#163d2c;color:#f2f4e9}.headline .eyebrow{color:#b6d3a8}h2,h3{margin:5px 0 8px}h2{font:600 clamp(25px,5vw,39px) Georgia,serif}h3{font:700 18px system-ui}#headline{margin-bottom:15px}.metric{font:700 26px Georgia,serif;margin:3px 0 10px}.board{margin:13px 0}.track{height:25px;position:relative;background:#e4e8da;border:1px solid #cbd2c3;border-radius:4px;overflow:hidden}.cut,.defect{position:absolute;top:0;height:100%}.cut{background:#367256;border-right:1px solid white}.defect{background:repeating-linear-gradient(130deg,#7b453a 0 3px,#bc8b7b 3px 6px)}.board p{font:13px ui-monospace,monospace;line-height:1.5;margin:5px 0;color:#33483b;overflow-wrap:anywhere}.hint{font-size:14px;color:#425449}.footer{margin-top:15px}.error{border-left:4px solid #a64236;padding-left:9px;color:#803226}@media(max-width:690px){.comparison{grid-template-columns:1fr}.card{padding:16px}}
+</style></head>
+<body><main>
+<div class="eyebrow">Reclaimed stock • Planning prototype</div>
+<h1>CutProof</h1>
+<p>Plan a batch of equal-width parts from reclaimed boards. Mark the unusable sections, then compare a quick shop-floor rule with a search for the fewest boards.</p>
+<form id="form" class="card">
+<div class="inputs">
+<div><label for="stock">Boards (mm)</label><textarea id="stock" rows="4" spellcheck="false" aria-describedby="stock-help"></textarea><small id="stock-help">One board per line: length, then defect start-end ranges.</small></div>
+<div><label for="order">Part lengths (mm)</label><textarea id="order" rows="4" spellcheck="false" aria-describedby="order-help"></textarea><small id="order-help">One part per line. Repeat a length for multiple parts.</small></div>
+</div>
+<div class="controls"><div><label for="kerf">Allowance per cut (mm)</label><input type="number" min="0" max="20" step="1" id="kerf" required></div>
+<button type="submit">Compare plans</button><button type="button" id="reset" class="secondary">Reload sample</button></div>
+<p id="validation" role="alert" class="error" hidden></p>
+</form>
+<section id="results" hidden aria-label="Plan comparison">
+<div class="card headline" id="headline" role="status"><div class="eyebrow">Result</div><h2 id="verdict"></h2><p id="proof"></p></div>
+<div class="comparison"><section class="card" id="baseline"></section><section class="card" id="planner"></section></div>
+<div class="controls footer"><button id="csv" class="secondary" type="button">Download cut list (CSV)</button></div>
+</section>
+<p class="hint">Solid green = part. Stripes = unusable region. Coordinates start at 0 mm. Every part reserves its length plus the allowance, even at a clear span’s end. Use as a planning aid, not for machinery control.</p>
+</main><script src="solver.js"></script><script src="ui.js"></script></body></html>

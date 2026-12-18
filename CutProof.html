@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CutProof • Reclaimed stock planner</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f1eb;color:#1a2621;font:16px system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:34px 18px 60px}.label,.eyebrow{font:700 12px system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;color:#40634f}h1{margin:4px 0 9px;font:bold clamp(42px,9vw,76px)/1 Georgia,serif;letter-spacing:-.05em}p{max-width:65ch;line-height:1.5;margin:6px 0 12px}.card{padding:22px;background:#fcfbf7;border:1px solid #dbdfd4;border-radius:14px}.inputs,.comparison{display:grid;grid-template-columns:1fr 1fr;gap:14px}form{margin:22px 0 16px}label{display:block;font-weight:700;margin-bottom:6px}textarea,input{width:100%;font:15px ui-monospace,monospace;background:#f8f7f0;color:#1a2621;border:1px solid #bbc7bb;border-radius:6px;padding:8px}textarea{resize:vertical;min-height:80px}input{width:88px}small{display:block;color:#43534a;margin:6px 0 12px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.controls>div{margin-right:6px}button{border:1px solid #294e3a;border-radius:7px;padding:9px 13px;background:#24583e;color:white;font-size:15px;font-weight:700;cursor:pointer}button.secondary{background:transparent;color:#234431}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #b7642c;outline-offset:2px}.headline{background:#163d2c;color:#f2f4e9}.headline .eyebrow{color:#b6d3a8}h2,h3{margin:5px 0 8px}h2{font:600 clamp(25px,5vw,39px) Georgia,serif}h3{font:700 18px system-ui}#headline{margin-bottom:15px}.metric{font:700 26px Georgia,serif;margin:3px 0 10px}.board{margin:13px 0}.track{height:25px;position:relative;background:#e4e8da;border:1px solid #cbd2c3;border-radius:4px;overflow:hidden}.cut,.defect{position:absolute;top:0;height:100%}.cut{background:#367256;border-right:1px solid white}.defect{background:repeating-linear-gradient(130deg,#7b453a 0 3px,#bc8b7b 3px 6px)}.board p{font:13px ui-monospace,monospace;line-height:1.5;margin:5px 0;color:#33483b;overflow-wrap:anywhere}.hint{font-size:14px;color:#425449}.footer{margin-top:15px}.error{border-left:4px solid #a64236;padding-left:9px;color:#803226}@media(max-width:690px){.comparison{grid-template-columns:1fr}.card{padding:16px}}
+</style></head>
+<body><main>
+<div class="eyebrow">Reclaimed stock • Planning prototype</div>
+<h1>CutProof</h1>
+<p>Plan a batch of equal-width parts from reclaimed boards. Mark the unusable sections, then compare a quick shop-floor rule with a search for the fewest boards.</p>
+<form id="form" class="card">
+<div class="inputs">
+<div><label for="stock">Boards (mm)</label><textarea id="stock" rows="4" spellcheck="false" aria-describedby="stock-help"></textarea><small id="stock-help">One board per line: length, then defect start-end ranges.</small></div>
+<div><label for="order">Part lengths (mm)</label><textarea id="order" rows="4" spellcheck="false" aria-describedby="order-help"></textarea><small id="order-help">One part per line. Repeat a length for multiple parts.</small></div>
+</div>
+<div class="controls"><div><label for="kerf">Allowance per cut (mm)</label><input type="number" min="0" max="20" step="1" id="kerf" required></div>
+<button type="submit">Compare plans</button><button type="button" id="reset" class="secondary">Reload sample</button></div>
+<p id="validation" role="alert" class="error" hidden></p>
+</form>
+<section id="results" hidden aria-label="Plan comparison">
+<div class="card headline" id="headline" role="status"><div class="eyebrow">Result</div><h2 id="verdict"></h2><p id="proof"></p></div>
+<div class="comparison"><section class="card" id="baseline"></section><section class="card" id="planner"></section></div>
+<div class="controls footer"><button id="csv" class="secondary" type="button">Download cut list (CSV)</button></div>
+</section>
+<p class="hint">Solid green = part. Stripes = unusable region. Coordinates start at 0 mm. Every part reserves its length plus the allowance, even at a clear span’s end. Use as a planning aid, not for machinery control.</p>
+</main><script>(function (factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else globalThis.CutProof = api;
+})(function () {
+  "use strict";
+  const MAX = 12, BOARD_MAX = 8, LIMIT = 140000;
+  function integer(x, min, max, label) {
+    if (!Number.isSafeInteger(x) || x < min || x > max)
+      throw new Error(label + " must be a whole number from " + min + " to " + max + ".");
+    return x;
+  }
+  function parse(stockText, orderText, kerfText) {
+    function lines(s) { return s.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean); }
+    function read(s, min, max, label) {
+      if (!/^\d+$/.test(s)) throw new Error(label + " must be a whole number.");
+      return integer(Number(s), min, max, label);
+    }
+    const boards = lines(stockText).map((line, i) => {
+      const fields = line.split(/\s+/), label = "Board " + (i + 1);
+      const length = read(fields.shift(), 1, 10000, label + " length");
+      if (fields.length > 4) throw new Error("Use up to four defects per board.");
+      const defects = fields.map(field => {
+        const p = field.split("-");
+        if (p.length !== 2) throw new Error("Use start-end for each defect.");
+        const a = read(p[0], 0, length, "Defect start");
+        return [a, read(p[1], a + 1, length, "Defect end")];
+      }).sort((a,b) => a[0]-b[0]);
+      const spans = []; let pos = 0;
+      for (const [a,b] of defects) {
+        if (a < pos) throw new Error(label + " has overlapping defects.");
+        if (a > pos) spans.push({start:pos,end:a});
+        pos = b;
+      }
+      if (pos < length) spans.push({start:pos,end:length});
+      return {id:i+1,length,defects,spans};
+    });
+    const order = lines(orderText).map((line,i) => ({id:i+1,length:read(line,1,10000,"Part "+(i+1))}));
+    integer(boards.length,1,BOARD_MAX,"Board count");
+    integer(order.length,1,MAX,"Part count");
+    return {boards,order,kerf:read(kerfText.trim(),0,20,"Cut allowance")};
+  }
+  function placements(data, chosen) {
+    return chosen.flatMap(b => b.spans.map(s => ({board:b.id, start:s.start, end:s.end, remaining:s.end-s.start, cuts:[]})));
+  }
+  function place(bin, piece, kerf) {
+    const start = bin.end-bin.remaining;
+    bin.cuts.push({id:piece.id,start,end:start+piece.length});
+    bin.remaining -= piece.length+kerf;
+  }
+  function packResult(bins, missing) {
+    return {bins:bins.filter(b=>b.cuts.length),missing,used:new Set(bins.filter(b=>b.cuts.length).map(b=>b.board)).size};
+  }
+  function solve(data, limit=LIMIT) {
+    const order = [...data.order].sort((a,b)=>b.length-a.length||a.id-b.id);
+    const greedyBins = placements(data,data.boards), missing = [];
+    for (const p of order) {
+      const b = greedyBins.find(b=>b.remaining>=p.length+data.kerf);
+      if (b) place(b,p,data.kerf); else missing.push(p.id);
+    }
+    const greedy = packResult(greedyBins,missing);
+    let nodes=0, subsets=0;
+    const total = order.reduce((a,p)=>a+p.length+data.kerf,0);
+    const suffix = [total];
+    for(const p of order) suffix.push(suffix.at(-1)-p.length-data.kerf);
+    function search(bins) {
+      const failed = new Set();
+      function dfs(i) {
+        if (++nodes>limit) return null;
+        if (i===order.length) return true;
+        const capacities = bins.map(b=>b.remaining).sort((a,b)=>a-b);
+        const need = order[i].length+data.kerf;
+        if (capacities.at(-1)<need || capacities.reduce((a,b)=>a+b,0)<suffix[i]) return false;
+        const key = i+":"+capacities.join(",");
+        if(failed.has(key)) return false;
+        const tried=new Set();
+        for(const b of bins) {
+          if(b.remaining<need || tried.has(b.remaining)) continue;
+          tried.add(b.remaining);
+          place(b,order[i],data.kerf);
+          const r=dfs(i+1);
+          if(r===true) return true;
+          b.cuts.pop(); b.remaining+=need;
+          if(r===null) return null;
+        }
+        failed.add(key);
+        return false;
+      }
+      return bins.length ? dfs(0) : false;
+    }
+    const upper = greedy.missing.length ? data.boards.length : greedy.used;
+    for(let k=1;k<=upper;k++) {
+      for(let mask=1;mask<(1<<data.boards.length);mask++){
+        const chosen=data.boards.filter((_,i)=>mask&(1<<i));
+        if(chosen.length!==k) continue;
+        const bins=placements(data,chosen);
+        subsets++;
+        if(bins.reduce((a,b)=>a+b.remaining,0)<total) continue;
+        const r=search(bins);
+        if(r===null) return {status:"limit",greedy,plan:greedy.missing.length?null:greedy,nodes,subsets};
+        if(r) return {status:"optimal",greedy,plan:packResult(bins,[]),nodes,subsets};
+      }
+    }
+    return {status:"impossible",greedy,plan:null,nodes,subsets};
+  }
+  return {parse,solve};
+});
+</script><script>"use strict";
+const by = id => document.getElementById(id);
+const form = by("form");
+function add(parent, tag, value, cls) {
+  const e=document.createElement(tag);
+  if (cls) e.className=cls;
+  if (value!==undefined) e.textContent=value;
+  parent.append(e); return e;
+}
+function mark(parent, start, end, length, cls) {
+  const e=add(parent,"span",undefined,cls);
+  e.style.left=(100*start/length)+"%";
+  e.style.width=(100*(end-start)/length)+"%";
+}
+function panel(element, title, plan, data, fallback) {
+  element.replaceChildren();
+  add(element,"h3",title);
+  if(!plan){add(element,"p",fallback);return;}
+  add(element,"div",plan.used+" "+(plan.used===1?"board":"boards")+" used","metric");
+  if(plan.missing.length) add(element,"p","Unplaced: "+plan.missing.map(i=>"#"+i).join(", "));
+  for(const b of data.boards){
+    const container=add(element,"div",undefined,"board");
+    const cuts=plan.bins.filter(bin=>bin.board===b.id).flatMap(bin=>bin.cuts);
+    add(container,"strong","Board "+b.id+" · "+b.length+" mm"+(!cuts.length?" · unused":""));
+    const track=add(container,"div",undefined,"track");
+    track.setAttribute("aria-hidden","true");
+    for(const [a,z] of b.defects) mark(track,a,z,b.length,"defect");
+    for(const c of cuts) mark(track,c.start,c.end,b.length,"cut");
+    if(cuts.length) add(container,"p",cuts.map(c=>"#"+c.id+" "+c.start+"–"+c.end+" mm").join(" · "));
+    if(b.defects.length) add(container,"p","Defects: "+b.defects.map(([a,z])=>a+"–"+z+" mm").join(" · "));
+  }
+}
+let exportRows = [];
+function compare() {
+  try {
+    const data=CutProof.parse(by("stock").value,by("order").value,by("kerf").value);
+    const out=CutProof.solve(data);
+    by("validation").hidden=true;
+    by("results").hidden=false;
+    const {status,greedy,plan,nodes,subsets}=out;
+    const saved=plan ? greedy.used-plan.used : 0;
+    by("verdict").textContent=status==="optimal" ?
+      (greedy.missing.length?"All "+data.order.length+" parts fit":
+       saved>0? saved+" "+(saved===1?"board":"boards")+" saved":
+       "The quick plan is already optimal") :
+      status==="limit"?"Search stopped before proving a result":"This order does not fit";
+    by("proof").textContent=(status==="optimal"?"Minimum: "+plan.used+" "+(plan.used===1?"board":"boards")+". Smaller board counts were ruled out. ":
+      status==="limit"?"Try fewer parts or boards. Any shown full plan is not proven optimal. ":
+      "No complete placement fits within the clear spans and cut allowances. ")+
+      subsets+" board sets checked · "+nodes+" search states visited.";
+    panel(by("baseline"),"Quick plan · longest part first",greedy,data);
+    panel(by("planner"),status==="optimal"?"Verified minimum":"Search result",plan,data,"No complete plan to export.");
+    exportRows=plan?plan.bins.flatMap(b=>b.cuts.map(c=>[b.board,c.id,c.start,c.end,c.end+data.kerf])):[];
+    by("csv").hidden=!exportRows.length;
+  } catch(e) {
+    by("results").hidden=true;
+    by("validation").textContent=e.message;
+    by("validation").hidden=false;exportRows=[];
+  }
+}
+function sample(){
+  by("stock").value="1200\n1200\n1200 350-850";
+  by("order").value="698\n598\n358\n238\n238\n238";
+  by("kerf").value="2";compare();
+}
+form.addEventListener("submit",e=>{e.preventDefault();compare();});
+form.addEventListener("input",()=>{by("results").hidden=true;by("validation").hidden=true;exportRows=[];});
+by("reset").addEventListener("click",sample);
+by("csv").addEventListener("click",()=>{
+  if(!exportRows.length)return;
+  const rows=[["board","part","start_mm","end_mm","reserved_through_mm"],...exportRows];
+  const url=URL.createObjectURL(new Blob([rows.map(r=>r.join(",")).join("\r\n")+"\r\n"],{type:"text/csv"}));
+  const a=document.createElement("a");a.href=url;a.download="cutproof-plan.csv";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+sample();
+</script></body></html>
